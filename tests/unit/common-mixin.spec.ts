@@ -2,6 +2,7 @@ import Vue from 'vue'
 import { shallowMount } from '@vue/test-utils'
 import MixinTester from '@/mixin-tester.vue'
 import { FilingStatus } from '@/enums'
+import flushPromises from 'flush-promises'
 import { FilingTypes } from '@bcrs-shared-components/enums'
 import { useBusinessStore, useConfigurationStore } from '@/stores'
 import { createPinia, setActivePinia } from 'pinia'
@@ -178,7 +179,8 @@ describe('Common Mixin', () => {
     })
 
     it('puts the filing id in the URL before going to Pay', async () => {
-      await wrapper.vm.navigateToPayment('https://pay.url/', 123)
+      wrapper.vm.navigateToPayment('https://pay.url/', 123)
+      await flushPromises()
 
       expect(replace).toHaveBeenCalledWith({ query: { filingId: '123', arFilingYear: '2025' } })
       expect(window.location.assign).toHaveBeenCalledWith(expect.stringContaining('https://pay.url/'))
@@ -186,13 +188,15 @@ describe('Common Mixin', () => {
 
     it('goes to dashboard when the page is restored from the back-forward cache', async () => {
       const spy = vi.spyOn(wrapper.vm, 'navigateToBusinessDashboard').mockImplementation(() => {})
-      await wrapper.vm.navigateToPayment('https://pay.url/', 123)
+      wrapper.vm.navigateToPayment('https://pay.url/', 123)
+      await flushPromises()
 
       // a normal page show does nothing
       window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: false }))
       expect(spy).not.toHaveBeenCalled()
 
-      await wrapper.vm.navigateToPayment('https://pay.url/', 123)
+      wrapper.vm.navigateToPayment('https://pay.url/', 123)
+      await flushPromises()
       window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
       expect(spy).toHaveBeenCalledTimes(1)
     })

@@ -106,26 +106,25 @@ export default class CommonMixin extends Vue {
     const view = this as unknown as FilePayViewIF
 
     // safety check
-    if (!(view.filingId > 0)) {
+    if (view.filingId > 0) {
+      // changes were saved, so clear flag
+      view.haveChanges = false
+
+      if (view.savedFiling.header.isPaymentActionRequired) {
+        const paymentToken = view.savedFiling.header.paymentToken
+        const baseUrl = sessionStorage.getItem('BASE_URL')
+        const returnUrl = encodeURIComponent(baseUrl + '?filing_id=' + view.filingId)
+        const payUrl = useConfigurationStore().getAuthWebUrl + 'makepayment/' + paymentToken + '/' + returnUrl
+        // assume Pay URL is always reachable
+        // otherwise, user will have to retry payment later
+        this.navigateToPayment(payUrl, view.filingId)
+      } else {
+        // route to dashboard with filing id parameter
+        this.navigateToBusinessDashboard(this.getIdentifier, view.filingId)
+      }
+    } else {
       // eslint-disable-next-line no-console
       console.log('onClickFilePayFinish(): invalid filing ID, filing =', null)
-      return
-    }
-
-    // changes were saved, so clear flag
-    view.haveChanges = false
-
-    if (view.savedFiling.header.isPaymentActionRequired) {
-      const paymentToken = view.savedFiling.header.paymentToken
-      const baseUrl = sessionStorage.getItem('BASE_URL')
-      const returnUrl = encodeURIComponent(baseUrl + '?filing_id=' + view.filingId)
-      const payUrl = useConfigurationStore().getAuthWebUrl + 'makepayment/' + paymentToken + '/' + returnUrl
-      // assume Pay URL is always reachable
-      // otherwise, user will have to retry payment later
-      this.navigateToPayment(payUrl, view.filingId)
-    } else {
-      // route to dashboard with filing id parameter
-      this.navigateToBusinessDashboard(this.getIdentifier, view.filingId)
     }
   }
 
@@ -137,19 +136,20 @@ export default class CommonMixin extends Vue {
    * @param payUrl the Pay URL to navigate to
    * @param filingId the ID of the submitted filing
    */
-  protected async navigateToPayment (payUrl: string, filingId: number): Promise<void> {
-    if (this.$route?.query?.filingId !== String(filingId)) {
-      await this.$router?.replace({ query: { ...this.$route.query, filingId: String(filingId) } })
-        .catch(() => {}) // ignore navigation errors, the redirect to Pay still happens
-    }
-
+  protected navigateToPayment (payUrl: string, filingId: number): void {
     // if the browser restores this page from its back-forward cache (without reloading it),
     // the filing was already submitted, so go to the dashboard where payment can be resumed
     window.addEventListener('pageshow', (event: PageTransitionEvent) => {
       if (event.persisted) this.navigateToBusinessDashboard(this.getIdentifier)
     }, { once: true })
 
-    Navigate(payUrl)
+    const updateUrl = (this.$router && this.$route?.query?.filingId !== String(filingId))
+      ? this.$router.replace({ query: { ...this.$route.query, filingId: String(filingId) } })
+      : Promise.resolve()
+
+    // go to Pay once the URL is updated (even if updating it failed)
+    const goToPay = (): void => { Navigate(payUrl) }
+    updateUrl.then(goToPay, goToPay)
   }
 
   /**
