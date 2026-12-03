@@ -199,7 +199,7 @@
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import { Action, Getter } from 'pinia-class'
 import { StatusCodes } from 'http-status-codes'
-import { IsAuthorized, Navigate } from '@/utils'
+import { IsAuthorized } from '@/utils'
 import SbcFeeSummary from 'sbc-common-components/src/components/SbcFeeSummary.vue'
 import { ExpandableHelp } from '@bcrs-shared-components/expandable-help'
 import { Certify, TransactionalFolioNumber } from '@/components/common'
@@ -441,7 +441,7 @@ export default class AgmExtension extends Mixins(CommonMixin, DateMixin, FilingM
         const payUrl = this.getAuthWebUrl + 'makepayment/' + paymentToken + '/' + returnUrl
         // assume Pay URL is always reachable
         // otherwise, user will have to retry payment later
-        Navigate(payUrl)
+        this.navigateToPayment(payUrl, this.filingId)
       } else {
         // route to dashboard with filing id parameter
         this.navigateToBusinessDashboard(this.getIdentifier, this.filingId)

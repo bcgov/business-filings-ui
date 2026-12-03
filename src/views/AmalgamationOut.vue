@@ -454,7 +454,7 @@
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import { Getter } from 'pinia-class'
 import { StatusCodes } from 'http-status-codes'
-import { IsAuthorized, Navigate } from '@/utils'
+import { IsAuthorized } from '@/utils'
 import SbcFeeSummary from 'sbc-common-components/src/components/SbcFeeSummary.vue'
 import { BusinessNameForeign, Certify, DetailComment, EffectiveDate, ForeignJurisdiction } from '@/components/common'
 import { ConfirmDialog, ResumeErrorDialog, SaveErrorDialog }
@@ -727,6 +727,9 @@ export default class AmalgamationOut extends Mixins(CommonMixin, DateMixin, Fili
   async fetchDraftFiling (): Promise<void> {
     const url = `${this.getBusinessApiUrl}businesses/${this.getIdentifier}/filings/${this.filingId}`
     await BusinessServices.fetchFiling(url).then(filing => {
+      // if this filing was already submitted (eg, user came back from Pay), go to dashboard
+      if (this.navigateToDashboardIfNotDraft(filing)) return
+
       // verify data
       if (!filing) throw new Error('Missing filing')
       if (!filing.header) throw new Error('Missing header')
@@ -975,7 +978,7 @@ export default class AmalgamationOut extends Mixins(CommonMixin, DateMixin, Fili
         const payUrl = this.getAuthWebUrl + 'makepayment/' + paymentToken + '/' + returnUrl
         // assume Pay URL is always reachable
         // otherwise, user will have to retry payment later
-        Navigate(payUrl)
+        this.navigateToPayment(payUrl, this.filingId)
       } else {
         // route to dashboard with filing id parameter
         this.navigateToBusinessDashboard(this.getIdentifier, this.filingId)

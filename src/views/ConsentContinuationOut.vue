@@ -454,7 +454,7 @@
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import { Action, Getter } from 'pinia-class'
 import { StatusCodes } from 'http-status-codes'
-import { IsAuthorized, Navigate } from '@/utils'
+import { IsAuthorized } from '@/utils'
 import SbcFeeSummary from 'sbc-common-components/src/components/SbcFeeSummary.vue'
 import { Certify, DetailComment, ForeignJurisdiction, TransactionalFolioNumber } from '@/components/common'
 import { AuthErrorDialog, ConfirmDialog, PaymentErrorDialog, ResumeErrorDialog, SaveErrorDialog, StaffPaymentDialog }
@@ -678,6 +678,9 @@ export default class ConsentContinuationOut extends Mixins(CommonMixin, DateMixi
   async fetchDraftFiling (): Promise<void> {
     const url = `${this.getBusinessApiUrl}businesses/${this.getIdentifier}/filings/${this.filingId}`
     await BusinessServices.fetchFiling(url).then(filing => {
+      // if this filing was already submitted (eg, user came back from Pay), go to dashboard
+      if (this.navigateToDashboardIfNotDraft(filing)) return
+
       // verify data
       if (!filing) throw new Error('Missing filing')
       if (!filing.header) throw new Error('Missing header')
@@ -909,7 +912,7 @@ export default class ConsentContinuationOut extends Mixins(CommonMixin, DateMixi
         const payUrl = this.getAuthWebUrl + 'makepayment/' + paymentToken + '/' + returnUrl
         // assume Pay URL is always reachable
         // otherwise, user will have to retry payment later
-        Navigate(payUrl)
+        this.navigateToPayment(payUrl, this.filingId)
       } else {
         // route to dashboard with filing id parameter
         this.navigateToBusinessDashboard(this.getIdentifier, this.filingId)

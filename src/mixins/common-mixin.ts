@@ -3,6 +3,7 @@ import { isEqual, omit } from 'lodash'
 import { Getter } from 'pinia-class'
 import { useBusinessStore, useConfigurationStore } from '@/stores'
 import { Navigate } from '@/utils'
+import { FilingStatus } from '@/enums'
 
 /**
  * Mixin that provides some useful common utilities.
@@ -86,6 +87,45 @@ export default class CommonMixin extends Vue {
       dashboardUrl += `?filing_id=${filingId.toString()}`
     }
     Navigate(dashboardUrl)
+  }
+
+  /**
+   * Navigates to the Pay page for a filing that was just submitted.
+   * First puts the filing ID in this page's URL, so that if the user comes back from Pay
+   * this page loads the submitted filing (and redirects to the dashboard) instead of
+   * starting a new filing, which would fail with "another draft filing already exists".
+   * @param payUrl the Pay URL to navigate to
+   * @param filingId the ID of the submitted filing
+   */
+  protected async navigateToPayment (payUrl: string, filingId: number): Promise<void> {
+    if (this.$route?.query?.filingId !== String(filingId)) {
+      await this.$router?.replace({ query: { ...this.$route.query, filingId: String(filingId) } })
+        .catch(() => {}) // ignore navigation errors, the redirect to Pay still happens
+    }
+
+    // if the browser restores this page from its back-forward cache (without reloading it),
+    // the filing was already submitted, so go to the dashboard where payment can be resumed
+    window.addEventListener('pageshow', (event: PageTransitionEvent) => {
+      if (event.persisted) this.navigateToBusinessDashboard(this.getIdentifier)
+    }, { once: true })
+
+    Navigate(payUrl)
+  }
+
+  /**
+   * Navigates to the dashboard if the specified filing is no longer a draft
+   * (eg, it was submitted and the user came back from Pay). The dashboard is
+   * where a pending filing's payment can be resumed.
+   * @param filing the filing that was fetched to be resumed
+   * @returns True if navigating to the dashboard (caller should stop loading the filing), else False
+   */
+  protected navigateToDashboardIfNotDraft (filing: any): boolean {
+    const status = filing?.header?.status
+    if (status && status !== FilingStatus.DRAFT) {
+      this.navigateToBusinessDashboard(this.getIdentifier)
+      return true
+    }
+    return false
   }
 
   /**

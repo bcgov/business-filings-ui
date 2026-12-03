@@ -271,7 +271,7 @@
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import { Getter } from 'pinia-class'
 import { StatusCodes } from 'http-status-codes'
-import { IsAuthorized, Navigate } from '@/utils'
+import { IsAuthorized } from '@/utils'
 import SbcFeeSummary from 'sbc-common-components/src/components/SbcFeeSummary.vue'
 import { Certify } from '@/components/common'
 import RecordToBeWithdrawn from '@/components/NoticeOfWithdrawal/RecordToBeWithdrawn.vue'
@@ -519,7 +519,7 @@ export default class NoticeOfWithdrawal extends Mixins(CommonMixin, DateMixin, F
           const payUrl = this.getAuthWebUrl + 'makepayment/' + paymentToken + '/' + returnUrl
           // assume Pay URL is always reachable
           // otherwise, user will have to retry payment later
-          Navigate(payUrl)
+          this.navigateToPayment(payUrl, this.filingId)
         } else {
           // route to dashboard with filing id parameter
           this.navigateToBusinessDashboard(this.getIdentifier, this.filingId)
