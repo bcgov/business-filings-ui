@@ -452,7 +452,7 @@ import { AuthErrorDialog, ConfirmDialog, FetchErrorDialog, PaymentErrorDialog, R
   StaffPaymentDialog } from '@/components/dialogs'
 import { CommonMixin, DateMixin, FilingMixin, ResourceLookupMixin } from '@/mixins'
 import { BusinessServices } from '@/services'
-import { AuthorizedActions, FilingStatus, SaveErrorReasons } from '@/enums'
+import { AuthorizedActions, SaveErrorReasons } from '@/enums'
 import { FilingCodes, FilingTypes, StaffPaymentOptions } from '@bcrs-shared-components/enums'
 import { ConfirmDialogType, StaffPaymentIF } from '@/interfaces'
 import { useBusinessStore, useConfigurationStore, useRootStore } from '@/stores'
@@ -494,7 +494,6 @@ export default class AnnualReport extends Mixins(CommonMixin, DateMixin, FilingM
   @Getter(useBusinessStore) arMaxDate!: string
   @Getter(useBusinessStore) arMinDate!: string
   @Getter(useRootStore) getCurrentYear!: number
-  @Getter(useConfigurationStore) getAuthWebUrl!: string
   @Getter(useRootStore) getFolioNumber!: string
   @Getter(useConfigurationStore) getBusinessApiUrl!: string
   @Getter(useBusinessStore) getLegalName!: string
@@ -601,11 +600,6 @@ export default class AnnualReport extends Mixins(CommonMixin, DateMixin, FilingM
       return this.authorizationMode(FilingCodes.ANNUAL_REPORT_BC)
     }
     return this.authorizationMode(FilingCodes.ANNUAL_REPORT_OT)
-  }
-
-  /** The Base URL string. */
-  get baseUrl (): string {
-    return sessionStorage.getItem('BASE_URL')
   }
 
   /** Whether the Office Address is Edit in Progress. */
@@ -733,25 +727,12 @@ export default class AnnualReport extends Mixins(CommonMixin, DateMixin, FilingM
   async fetchDraftFiling (): Promise<void> {
     const url = `${this.getBusinessApiUrl}businesses/${this.getIdentifier}/filings/${this.filingId}`
     await BusinessServices.fetchFiling(url).then(filing => {
-      // if this filing was already submitted (eg, user came back from Pay), go to dashboard
-      if (this.navigateToDashboardIfNotDraft(filing)) return
-
-      // verify data
-      if (!filing) throw new Error('Missing filing')
+      // verify data, or go to dashboard if already submitted (eg, user came back from Pay)
+      if (this.verifyResumedFiling(filing, FilingTypes.ANNUAL_REPORT)) return
 
       const header = filing.header
-      if (!header) throw new Error('Missing header')
-
-      const business = filing.business
-      if (!business) throw new Error('Missing business')
-
       const annualReport = filing.annualReport
       if (!annualReport) throw new Error('Missing annual report')
-
-      if (header.name !== FilingTypes.ANNUAL_REPORT) throw new Error('Invalid filing type')
-      if (header.status !== FilingStatus.DRAFT) throw new Error('Invalid filing status')
-      if (business.identifier !== this.getIdentifier) throw new Error('Invalid business identifier')
-      if (business.legalName !== this.getLegalName) throw new Error('Invalid business legal name')
 
       // restore Certified By (but not Date)
       this.certifiedBy = header.certifiedBy
@@ -1039,32 +1020,6 @@ export default class AnnualReport extends Mixins(CommonMixin, DateMixin, FilingM
     if (!this.paymentErrorDialog && !this.saveErrorReason) this.onClickFilePayFinish()
 
     this.filingPaying = false
-  }
-
-  onClickFilePayFinish (): void {
-    // safety check
-    if (this.filingId > 0) {
-      // changes were saved, so clear flag
-      this.haveChanges = false
-
-      const isPaymentActionRequired = Boolean(this.savedFiling.header.isPaymentActionRequired)
-
-      // if payment action is required, navigate to Pay URL
-      if (isPaymentActionRequired) {
-        const paymentToken = this.savedFiling.header.paymentToken
-        const returnUrl = encodeURIComponent(this.baseUrl + '?filing_id=' + this.filingId)
-        const payUrl = this.getAuthWebUrl + 'makepayment/' + paymentToken + '/' + returnUrl
-        // assume Pay URL is always reachable
-        // otherwise, user will have to retry payment later
-        this.navigateToPayment(payUrl, this.filingId)
-      } else {
-        // route to dashboard with filing id parameter
-        this.navigateToBusinessDashboard(this.getIdentifier, this.filingId)
-      }
-    } else {
-      // eslint-disable-next-line no-console
-      console.log('onClickFilePayFinish(): invalid filing ID, filing =', null)
-    }
   }
 
   /** Builds and saves the filing. NB: Caller needs to catch exceptions. */

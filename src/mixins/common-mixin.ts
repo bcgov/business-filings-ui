@@ -4,6 +4,14 @@ import { Getter } from 'pinia-class'
 import { useBusinessStore, useConfigurationStore } from '@/stores'
 import { Navigate } from '@/utils'
 import { FilingStatus } from '@/enums'
+import { FilingTypes } from '@bcrs-shared-components/enums'
+
+/** The state of a filing view that uses the File and Pay helpers below. */
+interface FilePayViewIF {
+  filingId: number
+  savedFiling: any
+  haveChanges: boolean
+}
 
 /**
  * Mixin that provides some useful common utilities.
@@ -90,6 +98,38 @@ export default class CommonMixin extends Vue {
   }
 
   /**
+   * Called after a File and Pay save succeeds (or a dialog finishes it).
+   * Navigates to Pay if payment action is required, otherwise to the dashboard.
+   * Uses the view's filingId, savedFiling and haveChanges.
+   */
+  onClickFilePayFinish (): void {
+    const view = this as unknown as FilePayViewIF
+
+    // safety check
+    if (!(view.filingId > 0)) {
+      // eslint-disable-next-line no-console
+      console.log('onClickFilePayFinish(): invalid filing ID, filing =', null)
+      return
+    }
+
+    // changes were saved, so clear flag
+    view.haveChanges = false
+
+    if (view.savedFiling.header.isPaymentActionRequired) {
+      const paymentToken = view.savedFiling.header.paymentToken
+      const baseUrl = sessionStorage.getItem('BASE_URL')
+      const returnUrl = encodeURIComponent(baseUrl + '?filing_id=' + view.filingId)
+      const payUrl = useConfigurationStore().getAuthWebUrl + 'makepayment/' + paymentToken + '/' + returnUrl
+      // assume Pay URL is always reachable
+      // otherwise, user will have to retry payment later
+      this.navigateToPayment(payUrl, view.filingId)
+    } else {
+      // route to dashboard with filing id parameter
+      this.navigateToBusinessDashboard(this.getIdentifier, view.filingId)
+    }
+  }
+
+  /**
    * Navigates to the Pay page for a filing that was just submitted.
    * First puts the filing ID in this page's URL, so that if the user comes back from Pay
    * this page loads the submitted filing (and redirects to the dashboard) instead of
@@ -113,15 +153,25 @@ export default class CommonMixin extends Vue {
   }
 
   /**
-   * Navigates to the dashboard if the specified filing is no longer a draft
-   * (eg, it was submitted and the user came back from Pay). The dashboard is
-   * where a pending filing's payment can be resumed.
-   * @param filing the filing that was fetched to be resumed
+   * Verifies a fetched filing before it is resumed as a draft.
+   * If it is no longer a draft (eg, it was submitted and the user came back from Pay),
+   * navigates to the dashboard, where a pending filing's payment can be resumed.
+   * @param filing the fetched filing
+   * @param filingType the expected filing type
    * @returns True if navigating to the dashboard (caller should stop loading the filing), else False
+   * @throws an error if the filing is missing data or doesn't belong to this business
    */
-  protected navigateToDashboardIfNotDraft (filing: any): boolean {
-    const status = filing?.header?.status
-    if (status && status !== FilingStatus.DRAFT) {
+  protected verifyResumedFiling (filing: any, filingType: FilingTypes): boolean {
+    if (!filing) throw new Error('Missing filing')
+    if (!filing.header) throw new Error('Missing header')
+    if (!filing.business) throw new Error('Missing business')
+    if (filing.header.name !== filingType) throw new Error('Invalid filing type')
+    if (filing.business.identifier !== this.getIdentifier) throw new Error('Invalid business identifier')
+    if (filing.business.legalName !== useBusinessStore().getLegalName) {
+      throw new Error('Invalid business legal name')
+    }
+
+    if (filing.header.status !== FilingStatus.DRAFT) {
       this.navigateToBusinessDashboard(this.getIdentifier)
       return true
     }
