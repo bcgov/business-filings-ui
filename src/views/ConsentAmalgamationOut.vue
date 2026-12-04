@@ -315,14 +315,14 @@
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import { Action, Getter } from 'pinia-class'
 import { StatusCodes } from 'http-status-codes'
-import { IsAuthorized, Navigate } from '@/utils'
+import { IsAuthorized } from '@/utils'
 import SbcFeeSummary from 'sbc-common-components/src/components/SbcFeeSummary.vue'
 import { Certify, ForeignJurisdiction, TransactionalFolioNumber } from '@/components/common'
 import { AuthErrorDialog, ConfirmDialog, PaymentErrorDialog, ResumeErrorDialog, SaveErrorDialog, StaffPaymentDialog }
   from '@/components/dialogs'
 import { CommonMixin, DateMixin, FilingMixin, ResourceLookupMixin } from '@/mixins'
 import { BusinessServices, EnumUtilities } from '@/services'
-import { AuthorizedActions, EffectOfOrderTypes, FilingStatus, SaveErrorReasons } from '@/enums'
+import { AuthorizedActions, EffectOfOrderTypes, SaveErrorReasons } from '@/enums'
 import { FilingCodes, FilingTypes, StaffPaymentOptions } from '@bcrs-shared-components/enums'
 import { ConfirmDialogType, StaffPaymentIF, UserInfoIF } from '@/interfaces'
 import { CourtOrderPoa } from '@bcrs-shared-components/court-order-poa'
@@ -355,7 +355,6 @@ export default class ConsentAmalgamationOut extends Mixins(CommonMixin, DateMixi
 
   @Action(useRootStore) setTransactionalFolioNumber!: (x: string) => void
 
-  @Getter(useConfigurationStore) getAuthWebUrl!: string
   @Getter(useRootStore) getBusinessEmail!: string
   @Getter(useConfigurationStore) getBusinessApiUrl!: string
   @Getter(useBusinessStore) getLegalName!: string
@@ -422,11 +421,6 @@ export default class ConsentAmalgamationOut extends Mixins(CommonMixin, DateMixi
     // show loading container when data isn't yet loaded and when
     // no dialogs are displayed (otherwise dialogs may be hidden)
     return (!this.dataLoaded && !this.saveErrorReason && !this.paymentErrorDialog)
-  }
-
-  /** The Base URL string. */
-  get baseUrl (): string {
-    return sessionStorage.getItem('BASE_URL')
   }
 
   /** True if page is valid, else False. */
@@ -522,15 +516,9 @@ export default class ConsentAmalgamationOut extends Mixins(CommonMixin, DateMixi
   async fetchDraftFiling (): Promise<void> {
     const url = `${this.getBusinessApiUrl}businesses/${this.getIdentifier}/filings/${this.filingId}`
     await BusinessServices.fetchFiling(url).then(filing => {
-      // verify data
-      if (!filing) throw new Error('Missing filing')
-      if (!filing.header) throw new Error('Missing header')
-      if (!filing.business) throw new Error('Missing business')
+      // verify data, or go to dashboard if already submitted (eg, user came back from Pay)
+      if (this.verifyResumedFiling(filing, FilingTypes.CONSENT_AMALGAMATION_OUT)) return
       if (!filing.consentAmalgamationOut) throw new Error('Missing consent amalgamation out object')
-      if (filing.header.name !== FilingTypes.CONSENT_AMALGAMATION_OUT) throw new Error('Invalid filing type')
-      if (filing.header.status !== FilingStatus.DRAFT) throw new Error('Invalid filing status')
-      if (filing.business.identifier !== this.getIdentifier) throw new Error('Invalid business identifier')
-      if (filing.business.legalName !== this.getLegalName) throw new Error('Invalid business legal name')
 
       // load Certified By (but not Date)
       this.certifiedBy = filing.header.certifiedBy
@@ -731,32 +719,6 @@ export default class ConsentAmalgamationOut extends Mixins(CommonMixin, DateMixi
     if (!this.paymentErrorDialog && !this.saveErrorReason) this.onClickFilePayFinish()
 
     this.filingPaying = false
-  }
-
-  onClickFilePayFinish (): void {
-    // safety check
-    if (this.filingId > 0) {
-      // changes were saved, so clear flag
-      this.haveChanges = false
-
-      const isPaymentActionRequired = Boolean(this.savedFiling.header.isPaymentActionRequired)
-
-      // if payment action is required, navigate to Pay URL
-      if (isPaymentActionRequired) {
-        const paymentToken = this.savedFiling.header.paymentToken
-        const returnUrl = encodeURIComponent(this.baseUrl + '?filing_id=' + this.filingId)
-        const payUrl = this.getAuthWebUrl + 'makepayment/' + paymentToken + '/' + returnUrl
-        // assume Pay URL is always reachable
-        // otherwise, user will have to retry payment later
-        Navigate(payUrl)
-      } else {
-        // route to dashboard with filing id parameter
-        this.navigateToBusinessDashboard(this.getIdentifier, this.filingId)
-      }
-    } else {
-      // eslint-disable-next-line no-console
-      console.log('onClickFilePayFinish(): invalid filing ID, filing =', null)
-    }
   }
 
   /** Builds and saves the filing. NB: Caller needs to catch exceptions. */

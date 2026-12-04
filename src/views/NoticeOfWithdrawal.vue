@@ -271,7 +271,7 @@
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import { Getter } from 'pinia-class'
 import { StatusCodes } from 'http-status-codes'
-import { IsAuthorized, Navigate } from '@/utils'
+import { IsAuthorized } from '@/utils'
 import SbcFeeSummary from 'sbc-common-components/src/components/SbcFeeSummary.vue'
 import { Certify } from '@/components/common'
 import RecordToBeWithdrawn from '@/components/NoticeOfWithdrawal/RecordToBeWithdrawn.vue'
@@ -309,7 +309,6 @@ export default class NoticeOfWithdrawal extends Mixins(CommonMixin, DateMixin, F
       certifyRef: Certify
     }
 
-    @Getter(useConfigurationStore) getAuthWebUrl!: string
     @Getter(useRootStore) getBusinessEmail!: string
     @Getter(useBusinessStore) getLegalName!: string
     @Getter(useConfigurationStore) getPayApiUrl!: string
@@ -368,11 +367,6 @@ export default class NoticeOfWithdrawal extends Mixins(CommonMixin, DateMixin, F
       // show loading container when data isn't yet loaded and when
       // no dialogs are displayed (otherwise dialogs may be hidden)
       return (!this.dataLoaded && !this.saveErrorReason && !this.paymentErrorDialog)
-    }
-
-    /** The Base URL string. */
-    get baseUrl (): string {
-      return sessionStorage.getItem('BASE_URL')
     }
 
     /** True if page is valid, else False. */
@@ -502,32 +496,6 @@ export default class NoticeOfWithdrawal extends Mixins(CommonMixin, DateMixin, F
       if (!this.paymentErrorDialog && !this.saveErrorReason) this.onClickFilePayFinish()
 
       this.filingPaying = false
-    }
-
-    onClickFilePayFinish (): void {
-      // safety check
-      if (this.filingId > 0) {
-        // changes were saved, so clear flag
-        this.haveChanges = false
-
-        const isPaymentActionRequired = Boolean(this.savedFiling.header.isPaymentActionRequired)
-
-        // if payment action is required, navigate to Pay URL
-        if (isPaymentActionRequired) {
-          const paymentToken = this.savedFiling.header.paymentToken
-          const returnUrl = encodeURIComponent(this.baseUrl + '?filing_id=' + this.filingId)
-          const payUrl = this.getAuthWebUrl + 'makepayment/' + paymentToken + '/' + returnUrl
-          // assume Pay URL is always reachable
-          // otherwise, user will have to retry payment later
-          Navigate(payUrl)
-        } else {
-          // route to dashboard with filing id parameter
-          this.navigateToBusinessDashboard(this.getIdentifier, this.filingId)
-        }
-      } else {
-        // eslint-disable-next-line no-console
-        console.log('onClickFilePayFinish(): invalid filing ID, filing =', null)
-      }
     }
 
     /** Builds and saves the filing. NB: Caller needs to catch exceptions. */

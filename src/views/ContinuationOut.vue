@@ -589,7 +589,7 @@
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import { Getter } from 'pinia-class'
 import { StatusCodes } from 'http-status-codes'
-import { IsAuthorized, Navigate } from '@/utils'
+import { IsAuthorized } from '@/utils'
 import SbcFeeSummary from 'sbc-common-components/src/components/SbcFeeSummary.vue'
 import { BusinessNameForeign, Certify, DetailComment, EffectiveDate, FileUploadPdf, ForeignJurisdiction }
   from '@/components/common'
@@ -597,7 +597,7 @@ import { ConfirmDialog, ResumeErrorDialog, SaveErrorDialog }
   from '@/components/dialogs'
 import { CommonMixin, DateMixin, FilingMixin, ResourceLookupMixin } from '@/mixins'
 import { BusinessServices, EnumUtilities } from '@/services'
-import { AuthorizedActions, DocumentTypes, EffectOfOrderTypes, FilingStatus, PageSizes, SaveErrorReasons }
+import { AuthorizedActions, DocumentTypes, EffectOfOrderTypes, PageSizes, SaveErrorReasons }
   from '@/enums'
 import { FilingCodes, FilingTypes } from '@bcrs-shared-components/enums'
 import { ConfirmDialogType, UserInfoIF } from '@/interfaces'
@@ -632,7 +632,6 @@ export default class ContinuationOut extends Mixins(CommonMixin, DateMixin, Fili
     foreignJurisdictionRef: ForeignJurisdiction,
   }
 
-  @Getter(useConfigurationStore) getAuthWebUrl!: string
   @Getter(useRootStore) getBusinessEmail!: string
   @Getter(useConfigurationStore) getBusinessApiUrl!: string
   @Getter(useBusinessStore) getLegalName!: string
@@ -729,11 +728,6 @@ export default class ContinuationOut extends Mixins(CommonMixin, DateMixin, Fili
     // show loading container when data isn't yet loaded and when
     // no dialogs are displayed (otherwise dialogs may be hidden)
     return (!this.dataLoaded && !this.saveErrorReason)
-  }
-
-  /** The Base URL string. */
-  get baseUrl (): string {
-    return sessionStorage.getItem('BASE_URL')
   }
 
   /** True if the effective date doesn't fall within the consent filing's valid date range. */
@@ -883,24 +877,13 @@ export default class ContinuationOut extends Mixins(CommonMixin, DateMixin, Fili
     window.onbeforeunload = null
   }
 
-  /** Verifies the draft continuation out filing. NB: throws on invalid data. */
-  verifyDraftFiling (filing: any): void {
-    if (!filing) throw new Error('Missing filing')
-    if (!filing.header) throw new Error('Missing header')
-    if (!filing.business) throw new Error('Missing business')
-    if (!filing.continuationOut) throw new Error('Missing continuation out object')
-    if (filing.header.name !== FilingTypes.CONTINUATION_OUT) throw new Error('Invalid filing type')
-    if (filing.header.status !== FilingStatus.DRAFT) throw new Error('Invalid filing status')
-    if (filing.business.identifier !== this.getIdentifier) throw new Error('Invalid business identifier')
-    if (filing.business.legalName !== this.getLegalName) throw new Error('Invalid business legal name')
-  }
-
   /** Fetches the draft continuation out filing. */
   async fetchDraftFiling (): Promise<void> {
     const url = `${this.getBusinessApiUrl}businesses/${this.getIdentifier}/filings/${this.filingId}`
     await BusinessServices.fetchFiling(url).then(filing => {
-      // verify data
-      this.verifyDraftFiling(filing)
+      // verify data, or go to dashboard if already submitted (eg, user came back from Pay)
+      if (this.verifyResumedFiling(filing, FilingTypes.CONTINUATION_OUT)) return
+      if (!filing.continuationOut) throw new Error('Missing continuation out object')
 
       // load Certified By (but not Date)
       this.certifiedBy = filing.header.certifiedBy
@@ -1128,32 +1111,6 @@ export default class ContinuationOut extends Mixins(CommonMixin, DateMixin, Fili
     if (!this.saveErrorReason) this.onClickFilePayFinish()
 
     this.filingPaying = false
-  }
-
-  onClickFilePayFinish (): void {
-    // safety check
-    if (this.filingId > 0) {
-      // changes were saved, so clear flag
-      this.haveChanges = false
-
-      const isPaymentActionRequired = Boolean(this.savedFiling.header.isPaymentActionRequired)
-
-      // if payment action is required, navigate to Pay URL
-      if (isPaymentActionRequired) {
-        const paymentToken = this.savedFiling.header.paymentToken
-        const returnUrl = encodeURIComponent(this.baseUrl + '?filing_id=' + this.filingId)
-        const payUrl = this.getAuthWebUrl + 'makepayment/' + paymentToken + '/' + returnUrl
-        // assume Pay URL is always reachable
-        // otherwise, user will have to retry payment later
-        Navigate(payUrl)
-      } else {
-        // route to dashboard with filing id parameter
-        this.navigateToBusinessDashboard(this.getIdentifier, this.filingId)
-      }
-    } else {
-      // eslint-disable-next-line no-console
-      console.log('onClickFilePayFinish(): invalid filing ID, filing =', null)
-    }
   }
 
   /** Builds and saves the filing. NB: Caller needs to catch exceptions. */

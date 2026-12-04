@@ -398,7 +398,7 @@ import { Component, Mixins, Watch } from 'vue-property-decorator'
 import { Action, Getter } from 'pinia-class'
 import { StatusCodes } from 'http-status-codes'
 import { isEmpty } from 'lodash'
-import { IsAuthorized, GetFeatureFlag, Navigate } from '@/utils'
+import { IsAuthorized, GetFeatureFlag } from '@/utils'
 import CodDate from '@/components/StandaloneDirectorChange/CodDate.vue'
 import Directors from '@/components/common/Directors.vue'
 import SbcFeeSummary from 'sbc-common-components/src/components/SbcFeeSummary.vue'
@@ -439,7 +439,6 @@ export default class StandaloneDirectorsFiling extends Mixins(CommonMixin, DateM
 
   @Action(useRootStore) setTransactionalFolioNumber!: (x: string) => void
 
-  @Getter(useConfigurationStore) getAuthWebUrl!: string
   @Getter(useConfigurationStore) getBusinessApiUrl!: string
   @Getter(useBusinessStore) getFoundingDate!: Date
   @Getter(useBusinessStore) getLastAnnualReportDate!: string
@@ -512,11 +511,6 @@ export default class StandaloneDirectorsFiling extends Mixins(CommonMixin, DateM
   /** True when saving, saving and resuming, or filing and paying. */
   get busySaving (): boolean {
     return (this.saving || this.savingResuming || this.filingPaying)
-  }
-
-  /** The Base URL string. */
-  get baseUrl (): string {
-    return sessionStorage.getItem('BASE_URL')
   }
 
   /** True if payment is required, else False. */
@@ -648,13 +642,8 @@ export default class StandaloneDirectorsFiling extends Mixins(CommonMixin, DateM
   async fetchDraftFiling (): Promise<void> {
     const url = `${this.getBusinessApiUrl}businesses/${this.getIdentifier}/filings/${this.filingId}`
     await BusinessServices.fetchFiling(url).then(filing => {
-      // verify data
-      if (!filing) throw new Error('Missing filing')
-      if (!filing.header) throw new Error('Missing header')
-      if (!filing.business) throw new Error('Missing business')
-      if (filing.header.name !== FilingTypes.CHANGE_OF_DIRECTORS) throw new Error('Invalid filing type')
-      if (filing.business.identifier !== this.getIdentifier) throw new Error('Invalid business identifier')
-      if (filing.business.legalName !== this.getLegalName) throw new Error('Invalid business legal name')
+      // verify data, or go to dashboard if already submitted (eg, user came back from Pay)
+      if (this.verifyResumedFiling(filing, FilingTypes.CHANGE_OF_DIRECTORS)) return
 
       // restore Certified By (but not Date)
       this.certifiedBy = filing.header.certifiedBy
@@ -869,32 +858,6 @@ export default class StandaloneDirectorsFiling extends Mixins(CommonMixin, DateM
     if (!this.paymentErrorDialog && !this.saveErrorReason) this.onClickFilePayFinish()
 
     this.filingPaying = false
-  }
-
-  onClickFilePayFinish (): void {
-    // safety check
-    if (this.filingId > 0) {
-      // changes were saved, so clear flag
-      this.haveChanges = false
-
-      const isPaymentActionRequired = Boolean(this.savedFiling.header.isPaymentActionRequired)
-
-      // if payment action is required, navigate to Pay URL
-      if (isPaymentActionRequired) {
-        const paymentToken = this.savedFiling.header.paymentToken
-        const returnUrl = encodeURIComponent(this.baseUrl + '?filing_id=' + this.filingId)
-        const payUrl = this.getAuthWebUrl + 'makepayment/' + paymentToken + '/' + returnUrl
-        // assume Pay URL is always reachable
-        // otherwise, user will have to retry payment later
-        Navigate(payUrl)
-      } else {
-        // route to dashboard with filing id parameter
-        this.navigateToBusinessDashboard(this.getIdentifier, this.filingId)
-      }
-    } else {
-      // eslint-disable-next-line no-console
-      console.log('onClickFilePayFinish(): invalid filing ID, filing =', null)
-    }
   }
 
   /** Builds and saves the filing. NB: Caller needs to catch exceptions. */

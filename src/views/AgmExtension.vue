@@ -199,7 +199,7 @@
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import { Action, Getter } from 'pinia-class'
 import { StatusCodes } from 'http-status-codes'
-import { IsAuthorized, Navigate } from '@/utils'
+import { IsAuthorized } from '@/utils'
 import SbcFeeSummary from 'sbc-common-components/src/components/SbcFeeSummary.vue'
 import { ExpandableHelp } from '@bcrs-shared-components/expandable-help'
 import { Certify, TransactionalFolioNumber } from '@/components/common'
@@ -238,7 +238,6 @@ export default class AgmExtension extends Mixins(CommonMixin, DateMixin, FilingM
     certifyRef: Certify
   }
 
-  @Getter(useConfigurationStore) getAuthWebUrl!: string
   @Getter(useConfigurationStore) getPayApiUrl!: string
 
   @Getter(useBusinessStore) getFoundingDate!: Date
@@ -287,11 +286,6 @@ export default class AgmExtension extends Mixins(CommonMixin, DateMixin, FilingM
   saveErrors = []
   saveWarnings = []
   notEligibleExtensionDialog = false
-
-  /** The Base URL string. */
-  get baseUrl (): string {
-    return sessionStorage.getItem('BASE_URL')
-  }
 
   /** True if page is valid, else False. */
   get isPageValid (): boolean {
@@ -424,32 +418,6 @@ export default class AgmExtension extends Mixins(CommonMixin, DateMixin, FilingM
     if (!this.paymentErrorDialog && !this.saveErrorReason) this.onClickFilePayFinish()
 
     this.filingPaying = false
-  }
-
-  onClickFilePayFinish (): void {
-    // safety check
-    if (this.filingId > 0) {
-      // changes were saved, so clear flag
-      this.haveChanges = false
-
-      const isPaymentActionRequired = Boolean(this.savedFiling.header.isPaymentActionRequired)
-
-      // if payment action is required, navigate to Pay URL
-      if (isPaymentActionRequired) {
-        const paymentToken = this.savedFiling.header.paymentToken
-        const returnUrl = encodeURIComponent(this.baseUrl + '?filing_id=' + this.filingId)
-        const payUrl = this.getAuthWebUrl + 'makepayment/' + paymentToken + '/' + returnUrl
-        // assume Pay URL is always reachable
-        // otherwise, user will have to retry payment later
-        Navigate(payUrl)
-      } else {
-        // route to dashboard with filing id parameter
-        this.navigateToBusinessDashboard(this.getIdentifier, this.filingId)
-      }
-    } else {
-      // eslint-disable-next-line no-console
-      console.log('onClickFilePayFinish(): invalid filing ID, filing =', null)
-    }
   }
 
   /** Builds and saves the filing. NB: Caller needs to catch exceptions. */
