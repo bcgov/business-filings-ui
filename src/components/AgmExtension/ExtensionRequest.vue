@@ -304,7 +304,7 @@ export default class ExtensionRequest extends Vue {
 
   /** Adds months to a YYYY-MM-DD date, clamping to the end of the resulting month (eg: Dec 31 + 6 = Jun 30). */
   addMonths (date: string, months: number): string {
-    if (!date || date.length !== 10) return null
+    if (date?.length !== 10) return null
     const [year, month, day] = date.split('-').map(Number)
     const lastDay = new Date(Date.UTC(year, month - 1 + months + 1, 0)).getUTCDate()
     return new Date(Date.UTC(year, month - 1 + months, Math.min(day, lastDay))).toISOString().substring(0, 10)
@@ -342,10 +342,13 @@ export default class ExtensionRequest extends Vue {
     const duration = Math.min(6, 12 - monthsUsed)
     this.data.isEligible = true
     this.data.extensionDuration = duration
-    this.data.agmDueDate = (current === this.addMonths(original, monthsUsed))
+    if (current === this.addMonths(original, monthsUsed)) {
       // whole months used: count from the original deadline so a month end does not lose a day each time
-      ? this.addMonths(original, monthsUsed + duration)
-      : [this.addMonths(current, duration), latest].sort()[0]
+      this.data.agmDueDate = this.addMonths(original, monthsUsed + duration)
+    } else {
+      const extended = this.addMonths(current, duration)
+      this.data.agmDueDate = (extended < latest) ? extended : latest
+    }
   }
 
   /** Checks eligibility for agm request */
