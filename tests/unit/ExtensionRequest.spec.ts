@@ -199,7 +199,7 @@ describe('ExtensionRequest', () => {
     await Vue.nextTick() // wait for DOM to update
 
     // Not eligible because:
-    // CurrentDate > (IncorporationDate + 18 Months + 5 days)
+    // CurrentDate > (IncorporationDate + 18 Months)
     expect(wrapper.vm.data.isEligible).toBe(false)
     expect(wrapper.vm.data.extensionDuration).toBe(null)
     expect(wrapper.vm.data.alreadyExtended).toBe(false)
@@ -238,7 +238,7 @@ describe('ExtensionRequest', () => {
     await Vue.nextTick() // wait for DOM to update
 
     // Not eligible because:
-    // CurrentDate > (ExpirationDate + 5 days)
+    // CurrentDate > ExpirationDate
     expect(wrapper.vm.data.isEligible).toBe(false)
     expect(wrapper.vm.data.extensionDuration).toBe(null)
     expect(wrapper.vm.data.alreadyExtended).toBe(false)
@@ -276,7 +276,7 @@ describe('ExtensionRequest', () => {
     await Vue.nextTick() // wait for DOM to update
 
     // Not eligible because:
-    // CurrentDate > (PrevAgmDate + 15 Months + 5 days)
+    // CurrentDate > (PrevAgmDate + 15 Months)
     expect(wrapper.vm.data.isEligible).toBe(false)
     expect(wrapper.vm.data.extensionDuration).toBe(null)
     expect(wrapper.vm.data.alreadyExtended).toBe(false)
@@ -290,15 +290,17 @@ describe('ExtensionRequest', () => {
         isFirstAgm: false,
         isPrevExtension: true,
         incorporationDate: new Date('1998-08-23T08:00:00.000Z'),
-        prevAgmDate: '2022-12-31',
-        prevExpiryDate: '2023-10-31'
+        agmYear: '2023',
+        prevAgmDate: '2022-06-30',
+        prevExpiryDate: '2024-03-30'
       } as AgmExtEvalIF
     })
     await Vue.nextTick() // wait for DOM to update
 
-    // Eligible
+    // Eligible: original deadline is Sep 30, 2023 (ref date + 15 months), 6 months used, 6 left
     expect(wrapper.vm.data.isEligible).toBe(true)
-    expect(wrapper.vm.data.extensionDuration).toBe(2)
+    expect(wrapper.vm.data.extensionDuration).toBe(6)
+    expect(wrapper.vm.data.agmDueDate).toBe('2024-09-30')
     expect(wrapper.vm.data.alreadyExtended).toBe(false)
     expect(wrapper.vm.data.requestExpired).toBe(false)
   })
@@ -311,13 +313,13 @@ describe('ExtensionRequest', () => {
         isPrevExtension: true,
         incorporationDate: new Date('1998-08-23T08:00:00.000Z'),
         prevAgmDate: '2021-12-31',
-        prevExpiryDate: '2023-10-31'
+        prevExpiryDate: '2024-03-31'
       } as AgmExtEvalIF
     })
     await Vue.nextTick() // wait for DOM to update
 
     // Not eligible because:
-    // (ExpirationDate - PrevAgmDate) > 12 months
+    // ExpirationDate >= (PrevAgmDate + 15 months + 12 months)
     expect(wrapper.vm.data.isEligible).toBe(false)
     expect(wrapper.vm.data.extensionDuration).toBe(null)
     expect(wrapper.vm.data.alreadyExtended).toBe(true)
@@ -338,10 +340,94 @@ describe('ExtensionRequest', () => {
     await Vue.nextTick() // wait for DOM to update
 
     // Not eligible because:
-    // CurrentDate > (ExpirationDate + 5 days)
+    // CurrentDate > ExpirationDate
     expect(wrapper.vm.data.isEligible).toBe(false)
     expect(wrapper.vm.data.extensionDuration).toBe(null)
     expect(wrapper.vm.data.alreadyExtended).toBe(false)
     expect(wrapper.vm.data.requestExpired).toBe(true)
+  })
+
+  it('has no grace period after the deadline', async () => {
+    wrapper.setData({
+      data: {
+        ...wrapper.vm.data,
+        isFirstAgm: true,
+        isPrevExtension: false,
+        // deadline is Oct 20, 2023, two days before the current date
+        incorporationDate: new Date('2022-04-20T08:00:00.000Z')
+      } as AgmExtEvalIF
+    })
+    await Vue.nextTick() // wait for DOM to update
+
+    expect(wrapper.vm.data.isEligible).toBe(false)
+    expect(wrapper.vm.data.requestExpired).toBe(true)
+  })
+
+  it('caps the deadline of a later agm at December 31 of the agm year', async () => {
+    // answer the first agm question first, since changing it clears the agm year
+    wrapper.setData({ data: { ...wrapper.vm.data, isFirstAgm: false } as AgmExtEvalIF })
+    await Vue.nextTick()
+    wrapper.setData({
+      data: {
+        ...wrapper.vm.data,
+        isPrevExtension: false,
+        incorporationDate: new Date('1998-08-23T08:00:00.000Z'),
+        agmYear: '2023',
+        // ref date + 15 months is Feb 15, 2024, later than Dec 31, 2023
+        prevAgmDate: '2022-11-15'
+      } as AgmExtEvalIF
+    })
+    await Vue.nextTick() // wait for DOM to update
+
+    expect(wrapper.vm.data.isEligible).toBe(true)
+    expect(wrapper.vm.data.extensionDuration).toBe(6)
+    expect(wrapper.vm.data.agmDueDate).toBe('2024-06-30')
+    expect(wrapper.vm.prevExpiryDateMin).toBe('2023-12-31')
+    expect(wrapper.vm.prevExpiryDateMax).toBe('2024-12-31')
+  })
+
+  it('counts a month end extension from the original deadline', async () => {
+    // answer the first agm question first, since changing it clears the agm year
+    wrapper.setData({ data: { ...wrapper.vm.data, isFirstAgm: false } as AgmExtEvalIF })
+    await Vue.nextTick()
+    wrapper.setData({
+      data: {
+        ...wrapper.vm.data,
+        isPrevExtension: true,
+        incorporationDate: new Date('1998-08-23T08:00:00.000Z'),
+        agmYear: '2022',
+        // original deadline Dec 31, 2022, first extension to Jun 30, 2023
+        prevAgmDate: '2021-11-15',
+        prevExpiryDate: '2023-06-30',
+        currentDate: '2023-06-01'
+      } as AgmExtEvalIF
+    })
+    await Vue.nextTick() // wait for DOM to update
+
+    expect(wrapper.vm.data.isEligible).toBe(true)
+    expect(wrapper.vm.data.extensionDuration).toBe(6)
+    // Dec 31, not Dec 30
+    expect(wrapper.vm.data.agmDueDate).toBe('2023-12-31')
+  })
+
+  it('clamps a part month extension at 12 months after the original deadline', async () => {
+    wrapper.setData({
+      data: {
+        ...wrapper.vm.data,
+        isFirstAgm: false,
+        isPrevExtension: true,
+        incorporationDate: new Date('1998-08-23T08:00:00.000Z'),
+        agmYear: '2023',
+        // original deadline Sep 11, 2023; 7 whole months used by Apr 20, 2024, 5 left but capped at Sep 11, 2024
+        prevAgmDate: '2022-06-11',
+        prevExpiryDate: '2024-04-20',
+        currentDate: '2024-04-01'
+      } as AgmExtEvalIF
+    })
+    await Vue.nextTick() // wait for DOM to update
+
+    expect(wrapper.vm.data.isEligible).toBe(true)
+    expect(wrapper.vm.data.extensionDuration).toBe(5)
+    expect(wrapper.vm.data.agmDueDate).toBe('2024-09-11')
   })
 })

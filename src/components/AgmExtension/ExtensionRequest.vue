@@ -240,26 +240,27 @@ export default class ExtensionRequest extends Vue {
     }
   }
 
-  /** Extension expiry maximum date allowed */
+  /** Extension expiry maximum date allowed: 12 months after the original deadline. */
   get prevExpiryDateMax (): string {
-    if (this.isFirstAgm) {
-      // For first AGM, max shouldn't be later than Incorporation date + 18 months + 12 months
-      return DateUtilities.addMonthsToDate(30, DateUtilities.dateToYyyyMmDd(this.data.incorporationDate))
-    } else {
-      // For subsequent AGMs, max shouldn't be later than reference date + 15 months + 12 months
-      return DateUtilities.addMonthsToDate(27, this.data.prevAgmDate)
-    }
+    return this.addMonths(this.originalDeadline, 12)
   }
 
-  /** Extension expiry minimum date allowed */
+  /** Extension expiry minimum date allowed: the original deadline. */
   get prevExpiryDateMin (): string {
+    return this.originalDeadline
+  }
+
+  /**
+   * The AGM deadline before any extension (YYYY-MM-DD), per the api rules: 18 months after incorporation for
+   * the first AGM; the earlier of the reference date + 15 months and December 31 of the AGM year otherwise.
+   */
+  get originalDeadline (): string {
     if (this.isFirstAgm) {
-      // For first AGM, min shouldn't be later than Incorporation date + 18 months
-      return DateUtilities.addMonthsToDate(18, DateUtilities.dateToYyyyMmDd(this.data.incorporationDate))
-    } else {
-      // For subsequent AGMs, min shouldn't be later than reference date + 15 months
-      return DateUtilities.addMonthsToDate(15, this.data.prevAgmDate)
+      return this.addMonths(DateUtilities.dateToYyyyMmDd(this.data.incorporationDate), 18)
     }
+    const fromRefDate = this.addMonths(this.data.prevAgmDate, 15)
+    const yearEnd = (this.data.agmYear?.length === 4) ? `${this.data.agmYear}-12-31` : null
+    return (yearEnd && yearEnd < fromRefDate) ? yearEnd : fromRefDate
   }
 
   /** Incorporation date as text. */
@@ -290,6 +291,7 @@ export default class ExtensionRequest extends Vue {
 
   /** Watches all data properties to keep track of changes. */
   @Watch('data.isFirstAgm')
+  @Watch('data.agmYear')
   @Watch('data.prevAgmDate')
   @Watch('data.isPrevExtension')
   @Watch('data.prevExpiryDate')
@@ -300,113 +302,52 @@ export default class ExtensionRequest extends Vue {
     this.checkValidity()
   }
 
-  /** Eligibility for first agm with no extension requested this year */
-  /* eslint-disable brace-style */
-  handleFirstAgmNotPrevExtension (): void {
-    const currentDate = DateUtilities.yyyyMmDdToDate(this.data.currentDate)
-    const cutOffYyyyMmDd = DateUtilities.addMonthsToDate(
-      18, DateUtilities.dateToYyyyMmDd(this.data.incorporationDate))
-    const cutOffDate = DateUtilities.yyyyMmDdToDate(cutOffYyyyMmDd)
-
-    // IF CurrentDate > (IncorporationDate + 18 Months + 5 days)
-    if ((DateUtilities.daysBetweenTwoDates(cutOffDate, currentDate) - 5) > 0) {
-      this.data.isEligible = false
-      this.data.requestExpired = true
-    }
-    // ELSE ExtensionDuration = 6 months
-    else {
-      this.data.isEligible = true
-      this.data.extensionDuration = 6
-      this.data.agmDueDate = DateUtilities.addMonthsToDate(
-        this.data.extensionDuration,
-        cutOffYyyyMmDd
-      )
-    }
+  /** Adds months to a YYYY-MM-DD date, clamping to the end of the resulting month (eg: Dec 31 + 6 = Jun 30). */
+  addMonths (date: string, months: number): string {
+    if (date?.length !== 10) return null
+    const [year, month, day] = date.split('-').map(Number)
+    const lastDay = new Date(Date.UTC(year, month - 1 + months + 1, 0)).getUTCDate()
+    return new Date(Date.UTC(year, month - 1 + months, Math.min(day, lastDay))).toISOString().substring(0, 10)
   }
 
-  /** Eligibility for first agm with extension requested this year */
-  handleFirstAgmAndPrevExtension (): void {
-    const currentDate = DateUtilities.yyyyMmDdToDate(this.data.currentDate)
-    const cutOffYyyyMmDd = DateUtilities.addMonthsToDate(
-      30, DateUtilities.dateToYyyyMmDd(this.data.incorporationDate))
-    const cutOffDate = DateUtilities.yyyyMmDdToDate(cutOffYyyyMmDd)
-    const expiryDate = DateUtilities.yyyyMmDdToDate(this.data.prevExpiryDate)
+  /** Whole months from one YYYY-MM-DD date to a later one (0 when "to" is not after "from"). */
+  wholeMonthsBetween (from: string, to: string): number {
+    if (!from || !to || to <= from) return 0
+    const [fromYear, fromMonth] = from.split('-').map(Number)
+    const [toYear, toMonth] = to.split('-').map(Number)
+    let months = (toYear - fromYear) * 12 + (toMonth - fromMonth)
+    if (this.addMonths(from, months) > to) months--
+    return Math.max(months, 0)
+  }
 
-    // IF ExpirationDate >= (IncorporationDate + 18 months + 12 months)
-    if ((DateUtilities.daysBetweenTwoDates(cutOffDate, expiryDate)) >= 0) {
-      // Shouldn't get here
-      this.data.isEligible = false
+  /**
+   * Evaluates the request against the api rules: expired once the current deadline has passed, nothing left
+   * once 12 months of extensions have been used, otherwise up to 6 months counted from the original deadline.
+   * The api writes the granted extension at submit; this keeps the form from offering what the api refuses.
+   */
+  evaluateEligibility (): void {
+    const original = this.originalDeadline
+    const latest = this.addMonths(original, 12)
+    const current = this.data.isPrevExtension ? this.data.prevExpiryDate : original
+
+    if (this.data.currentDate > current) {
+      this.data.requestExpired = true
+    }
+    if (current >= latest) {
       this.data.alreadyExtended = true
     }
-    // ELSE IF CurrentDate > (ExpirationDate + 5 days)
-    else if ((DateUtilities.daysBetweenTwoDates(expiryDate, currentDate)) > 5) {
-      this.data.isEligible = false
-      this.data.requestExpired = true
-    }
-    // ELSE ELIGIBLE, ExtensionDuration = MIN(6, 12 - totalExtensionApproved)
-    else {
-      this.data.isEligible = true
-      // totalExtensionApproved: (ExpirationDate - 18 months - IncorporationDate) in months
-      const totalExtensionApproved = DateUtilities.subtractDates(
-        DateUtilities.dateToYyyyMmDd(this.data.incorporationDate), this.data.prevExpiryDate) - 18
-      this.data.extensionDuration = Math.min(6, (12 - totalExtensionApproved))
-      this.data.agmDueDate = DateUtilities.addMonthsToDate(
-        this.data.extensionDuration,
-        this.data.prevExpiryDate
-      )
-    }
-  }
+    if (this.data.requestExpired || this.data.alreadyExtended) return
 
-  /** Eligibility for subsequent agm with no extension requested this year */
-  handleNotFirstAgmNotPrevExtension (): void {
-    const currentDate = DateUtilities.yyyyMmDdToDate(this.data.currentDate)
-    const cutOffYyyyMmDd = DateUtilities.addMonthsToDate(
-      15, this.data.prevAgmDate)
-    const cutOffDate = DateUtilities.yyyyMmDdToDate(cutOffYyyyMmDd)
-
-    // IF CurrentDate > (PrevAgmDate + 15 Months + 5 days)
-    if ((DateUtilities.daysBetweenTwoDates(cutOffDate, currentDate) - 5) > 0) {
-      this.data.isEligible = false
-      this.data.requestExpired = true
-    }
-    // ELSE ExtensionDuration = 6 months
-    else {
-      this.data.isEligible = true
-      this.data.extensionDuration = 6
-      this.data.agmDueDate = DateUtilities.addMonthsToDate(
-        this.data.extensionDuration,
-        cutOffYyyyMmDd
-      )
-    }
-  }
-
-  /** Eligibility for subsequent agm with extension requested this year */
-  handleNotFirstAgmAndPrevExtension (): void {
-    const currentDate = DateUtilities.yyyyMmDdToDate(this.data.currentDate)
-    const cutOffDate = DateUtilities.yyyyMmDdToDate(this.data.prevAgmDate)
-    const expiryDate = DateUtilities.yyyyMmDdToDate(this.data.prevExpiryDate)
-
-    // IF CurrentDate > (ExpirationDate + 5 days)
-    if ((DateUtilities.daysBetweenTwoDates(expiryDate, currentDate)) > 5) {
-      this.data.isEligible = false
-      this.data.requestExpired = true
-    }
-    // ELSE IF (ExpirationDate - PrevAgmDate) > 12 months
-    else if ((DateUtilities.daysBetweenTwoDates(cutOffDate, expiryDate)) > 365) {
-      this.data.isEligible = false
-      this.data.alreadyExtended = true
-    }
-    // ELSE ExtensionDuration = 12 months - ExpiryDate - PrevAgmDate
-    else {
-      this.data.isEligible = true
-      this.data.extensionDuration = 12 - DateUtilities.subtractDates(
-        this.data.prevAgmDate,
-        this.data.prevExpiryDate
-      )
-      this.data.agmDueDate = DateUtilities.addMonthsToDate(
-        this.data.extensionDuration,
-        this.data.prevExpiryDate
-      )
+    const monthsUsed = this.wholeMonthsBetween(original, current)
+    const duration = Math.min(6, 12 - monthsUsed)
+    this.data.isEligible = true
+    this.data.extensionDuration = duration
+    if (current === this.addMonths(original, monthsUsed)) {
+      // whole months used: count from the original deadline so a month end does not lose a day each time
+      this.data.agmDueDate = this.addMonths(original, monthsUsed + duration)
+    } else {
+      const extended = this.addMonths(current, duration)
+      this.data.agmDueDate = (extended < latest) ? extended : latest
     }
   }
 
@@ -418,51 +359,15 @@ export default class ExtensionRequest extends Vue {
     this.data.alreadyExtended = false
     this.data.requestExpired = false
 
-    // IF first AGM extension
-    // AND NOT extension requested this year
-    if (
-      this.isFirstAgm &&
-      this.data.isPrevExtension === false &&
-      this.data.incorporationDate
-    ) {
-      this.handleFirstAgmNotPrevExtension()
+    const hasPrevExtension = this.data.isPrevExtension
+      ? !!this.data.prevExpiryDate
+      : (this.data.isPrevExtension === false)
+    const hasDeadlineInputs = this.isFirstAgm ? !!this.data.incorporationDate : !!this.data.prevAgmDate
+    if (hasPrevExtension && hasDeadlineInputs) {
+      this.evaluateEligibility()
     }
-
-    // ELSE IF first AGM extension
-    // AND extension requested this year
-    else if (
-      this.isFirstAgm &&
-      this.data.isPrevExtension &&
-      this.data.prevExpiryDate &&
-      this.data.incorporationDate
-    ) {
-      this.handleFirstAgmAndPrevExtension()
-    }
-
-    // ELSE IF NOT first agm extension
-    // AND NOT extension requested this year
-    else if (
-      this.isFirstAgm === false &&
-      this.data.isPrevExtension === false &&
-      this.data.prevAgmDate
-    ) {
-      this.handleNotFirstAgmNotPrevExtension()
-    }
-
-    // ELSE IF NOT first agm extension
-    // AND extension requested this year
-    else if (
-      this.isFirstAgm === false &&
-      this.data.isPrevExtension &&
-      this.data.prevAgmDate &&
-      this.data.prevExpiryDate
-    ) {
-      this.handleNotFirstAgmAndPrevExtension()
-    }
-
     this.emitData()
   }
-  /* eslint-enable brace-style */
 
   /** Whether the extension request is valid or not */
   checkValidity (): void {
