@@ -1596,4 +1596,27 @@ describe('Directors as a COOP - isDirectorActionable with cessationDate', () => 
     const listItem = wrapper.find(`#director-${director.id}`)
     expect(listItem.classes()).toContain('ceased')
   })
+
+  it('hides the Cease button but keeps the change menu for director with cessationDate after asOfDate', () => {
+    const director = vm.allDirectors.find(d => d.officer.firstName === 'Sam')
+    expect(vm.isFutureCeased(director)).toBe(true)
+    const listItem = wrapper.find(`#director-${director.id}`)
+    expect(listItem.find('.cease-btn').attributes('style')).toContain('display: none')
+    expect(listItem.find('.actions__more-actions__btn').exists()).toBe(true)
+  })
+
+  it('shows the Cease button for director with no cessationDate', () => {
+    const director = vm.allDirectors.find(d => d.officer.firstName === 'Gary')
+    expect(vm.isFutureCeased(director)).toBe(false)
+    const listItem = wrapper.find(`#director-${director.id}`)
+    expect(listItem.find('.cease-btn').attributes('style') || '').not.toContain('display: none')
+  })
+
+  it('is not future-ceased once a director is ceased in this filing', async () => {
+    const director = vm.allDirectors.find(d => d.officer.firstName === 'Gary')
+    await click(vm, `#director-${director.id}-cease-btn`)
+    expect(vm.isCeased(director)).toBe(true)
+    expect(director.cessationDate).toBe('2020-11-16')
+    expect(vm.isFutureCeased(director)).toBe(false)
+  })
 })
