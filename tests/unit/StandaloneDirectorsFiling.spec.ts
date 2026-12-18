@@ -2058,7 +2058,7 @@ describe('Standalone Directors Filing - future-ceased directors', () => {
     ), true)
   })
 
-  it('Includes non-future-ceased directors in submitted data', async () => {
+  it('Excludes unchanged future-ceased directors from submitted data', async () => {
     // trigger "submit filing" action
     await vm.onClickFilePay()
 
@@ -2066,6 +2066,25 @@ describe('Standalone Directors Filing - future-ceased directors', () => {
 
     expect(BusinessServices.createFiling).toHaveBeenCalledWith('BC1234567', expect.objectContaining(
       { changeOfDirectors: { directors: [UNCHANGED_DIRECTOR, CEASED_DIRECTOR] } }
+    ), false)
+  })
+
+  it('Includes changed future-ceased directors without their cessation date in submitted data', async () => {
+    // a back-dated filing may change the address of a director ceased after the COD date
+    const FUTURE_CEASED_CHANGED_DIRECTOR = {
+      ...FUTURE_CEASED_DIRECTOR,
+      actions: ['addressChanged'],
+      deliveryAddress: { ...FUTURE_CEASED_DIRECTOR.deliveryAddress, streetAddress: 'New Street' }
+    }
+    await wrapper.setData({ updatedDirectors: [FUTURE_CEASED_DIRECTOR, FUTURE_CEASED_CHANGED_DIRECTOR] })
+
+    // trigger "submit filing" action
+    await vm.onClickFilePay()
+
+    // verify filing body - the changed director is sent with a null cessation date (the api already
+    // holds it and rejects one on a director that is not ceased in this filing); the unchanged one is dropped
+    expect(BusinessServices.createFiling).toHaveBeenCalledWith('BC1234567', expect.objectContaining(
+      { changeOfDirectors: { directors: [{ ...FUTURE_CEASED_CHANGED_DIRECTOR, cessationDate: null }] } }
     ), false)
   })
 

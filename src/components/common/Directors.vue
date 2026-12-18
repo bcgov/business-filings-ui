@@ -277,7 +277,9 @@
 
                     <!-- Cease menu -->
                     <span v-show="!isNew(dir) && componentEnabled">
+                      <!-- a director already ceased after the as-of date cannot be ceased again -->
                       <v-btn
+                        v-show="!isFutureCeased(dir)"
                         :id="`director-${dir.id}-cease-btn`"
                         small
                         text
@@ -1193,6 +1195,16 @@ export default class Directors extends Mixins(CommonMixin, DateMixin, DirectorMi
    */
   isCeased (director: DirectorIF): boolean {
     return director.actions?.includes(Actions.CEASED) || false
+  }
+
+  /**
+   * Local helper to check whether a director was already ceased after the as-of date (ie, not
+   * ceased in this filing). Their address and name can still be changed, but not their cessation.
+   * @param director The director to check.
+   * @returns True if director is future-ceased.
+   */
+  isFutureCeased (director: DirectorIF): boolean {
+    return !this.isNew(director) && !!director.cessationDate && !this.isCeased(director)
   }
 
   /**
