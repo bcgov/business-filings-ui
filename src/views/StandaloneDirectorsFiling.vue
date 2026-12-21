@@ -958,21 +958,27 @@ export default class StandaloneDirectorsFiling extends Mixins(CommonMixin, DateM
   }
 
   /**
-   * Returns a list of directors with future-ceased directors removed (as API would reject this)
-   * and with null first names converted to empty strings (API rejects this too).
+   * Returns a list of directors ready for the API: unchanged future-ceased directors are removed,
+   * changed ones are sent without the cessation date the API already holds (it rejects a cessation
+   * date on a director that is not ceased in this filing), and null first names are converted to
+   * empty strings (API rejects this too).
    * Use this for final submission only (not draft saving).
    */
   fixDirectors (directors: DirectorIF[]): DirectorIF[] {
-    // directors with a cease date but no cease action are future-ceased
-    // return directors with no cease date or with a cease action
+    // directors with a cease date but no cease action are future-ceased (ceased after the COD date)
+    // a back-dated filing may change their address or name, but cannot cease them again
+    const isFutureCeased = (director: DirectorIF): boolean =>
+      !!director.cessationDate && !this.hasAction(director, Actions.CEASED)
+
     return directors
-      .filter(director => !director.cessationDate || this.hasAction(director, Actions.CEASED))
+      .filter(director => !isFutureCeased(director) || director.actions.length > 0)
       .map(director => {
         const officer = { ...director.officer, firstName: director.officer.firstName || '' }
         if ('prevFirstName' in director.officer) {
           officer.prevFirstName = director.officer.prevFirstName || ''
         }
-        return { ...director, officer }
+        const cessationDate = isFutureCeased(director) ? null : director.cessationDate
+        return { ...director, officer, cessationDate }
       })
   }
 
